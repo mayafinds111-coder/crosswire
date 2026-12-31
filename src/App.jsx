@@ -1085,10 +1085,9 @@ export default function App() {
               ) : (
                 <>
                   <p className="discord-copy">
-                    Each cross posts as a short line such as{' '}
-                    <b>AAPL — EMA 9 crossed above VWAP — Buy at $278.42</b> (bullish) or{' '}
-                    <b>AAPL — EMA 9 crossed below VWAP — Sell at $278.42</b> (bearish), even when this tab is
-                    closed. You only need a channel webhook URL.
+                    Each cross posts as a short line such as <b>AAPL — crossed above — Buy at $278.42</b>{' '}
+                    (EMA 9 crossed up over VWAP) or <b>AAPL — crossed below — Sell at $278.42</b> (EMA 9 crossed down
+                    under VWAP), even when this tab is closed. You only need a channel webhook URL.
                   </p>
                   <button type="button" className="btn primary small wide" onClick={openSettings}>
                     <MessageSquare size={15} />

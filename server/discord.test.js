@@ -43,17 +43,17 @@ test('masked webhook keeps the id but never the token', () => {
   assert.equal(masked.includes('abcDEF_-123xyz'), false);
 });
 
-test('bullish cross alert says EMA crossed above VWAP, then Buy and the price', () => {
+test('bullish cross alert says crossed above, then Buy and the price', () => {
   const payload = buildAlertPayload(sampleAlert);
   assert.deepEqual(payload, {
     username: 'Crosswire Screener',
     allowed_mentions: { parse: [] },
-    content: 'AAPL — EMA 9 crossed above VWAP — Buy at $278.42',
+    content: 'AAPL — crossed above — Buy at $278.42',
   });
   assert.equal(payload.embeds, undefined);
 });
 
-test('bearish cross alert says EMA crossed below VWAP, then Sell and the price', () => {
+test('bearish cross alert says crossed below, then Sell and the price', () => {
   const payload = buildAlertPayload({
     ...sampleAlert,
     direction: 'bearish',
@@ -64,14 +64,14 @@ test('bearish cross alert says EMA crossed below VWAP, then Sell and the price',
   assert.deepEqual(payload, {
     username: 'Crosswire Screener',
     allowed_mentions: { parse: [] },
-    content: 'AAPL — EMA 9 crossed below VWAP — Sell at $100.20',
+    content: 'AAPL — crossed below — Sell at $100.20',
   });
   assert.equal(payload.embeds, undefined);
 });
 
 test('alert price keeps the thousands separator for high-priced stocks', () => {
   const payload = buildAlertPayload({ ...sampleAlert, symbol: 'NFLX', direction: 'bullish', price: 1089.07 });
-  assert.equal(payload.content, 'NFLX — EMA 9 crossed above VWAP — Buy at $1,089.07');
+  assert.equal(payload.content, 'NFLX — crossed above — Buy at $1,089.07');
 });
 
 test('delivery posts the payload and retries a Discord 5xx response', async () => {
