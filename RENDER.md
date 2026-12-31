@@ -49,6 +49,8 @@ Keep the secrets in Render only. Do not paste them into the repo.
 
 ### Option A: GitHub Actions (included in the repo)
 
+The workflow file already uses `https://crosswire-r5p0.onrender.com` as its default target. If your Render URL is the same, skip to step 4. If not, set a variable:
+
 1. Open the repo on GitHub → **Settings** → **Secrets and variables** → **Actions** → **Variables** tab.
 2. Click **New repository variable**.
 3. Name: `CROSSWIRE_URL`. Value: your Render URL, for example `https://crosswire-xxxx.onrender.com` (no slash at the end).

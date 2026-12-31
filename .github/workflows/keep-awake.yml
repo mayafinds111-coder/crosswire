@@ -24,10 +24,9 @@ jobs:
     steps:
       - name: Ping the health endpoint
         env:
+          # Optional override: add a repository variable named CROSSWIRE_URL.
+          # Without it, the deployed app URL below is used.
           CROSSWIRE_URL: ${{ vars.CROSSWIRE_URL }}
         run: |
-          if [ -z "$CROSSWIRE_URL" ]; then
-            echo "Add a repository variable named CROSSWIRE_URL (your Render URL) first."
-            exit 1
-          fi
+          CROSSWIRE_URL="${CROSSWIRE_URL:-https://crosswire-r5p0.onrender.com}"
           curl -fsS --max-time 90 --retry 2 --retry-delay 5 "${CROSSWIRE_URL%/}/api/health"
