@@ -1,0 +1,31 @@
+{
+  "name": "crosswire",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "type": "module",
+  "description": "Real-time US stock screener for EMA 9 x VWAP crossovers on the 3-minute chart, with Discord alerts.",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c green,cyan \"node server/index.js\" \"vite --host 0.0.0.0\"",
+    "build": "vite build",
+    "start": "NODE_ENV=production node server/index.js",
+    "test": "node --test server/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.2",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource/instrument-serif": "^6.0.1",
+    "express": "^5.3.0",
+    "lucide-react": "^1.97.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,135 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {
+  buildAlertPayload,
+  buildTestPayload,
+  deliverToDiscord,
+  isDiscordWebhookUrl,
+  maskWebhook,
+} from './discord.js';
+
+const VALID_WEBHOOK = 'https://discord.com/api/webhooks/123456789012345678/abcDEF_-123xyz';
+
+const sampleAlert = {
+  id: 'alert-1',
+  symbol: 'AAPL',
+  name: 'Apple',
+  direction: 'bullish',
+  price: 278.42,
+  ema: 278.11,
+  vwap: 277.9,
+  spread: 0.21,
+  spreadPct: 0.0756,
+  at: Date.UTC(2026, 11, 30, 18, 30, 0),
+};
+
+test('webhook validation accepts Discord webhook URLs and rejects other hosts', () => {
+  assert.equal(isDiscordWebhookUrl(VALID_WEBHOOK), true);
+  assert.equal(isDiscordWebhookUrl('https://discordapp.com/api/webhooks/123456/abcDEF'), true);
+  assert.equal(isDiscordWebhookUrl('https://canary.discord.com/api/webhooks/123456/abcDEF'), true);
+  assert.equal(isDiscordWebhookUrl('https://discord.com/api/v10/webhooks/123456/abcDEF'), true);
+  assert.equal(isDiscordWebhookUrl('http://discord.com/api/webhooks/123456/abcDEF'), false);
+  assert.equal(isDiscordWebhookUrl('https://discord.com.evil.test/api/webhooks/123456/abcDEF'), false);
+  assert.equal(isDiscordWebhookUrl('https://example.com/api/webhooks/123456/abcDEF'), false);
+  assert.equal(isDiscordWebhookUrl('https://discord.com/api/webhooks/not-an-id/abcDEF'), false);
+  assert.equal(isDiscordWebhookUrl('not a url'), false);
+  assert.equal(isDiscordWebhookUrl(''), false);
+});
+
+test('masked webhook keeps the id but never the token', () => {
+  const masked = maskWebhook(VALID_WEBHOOK);
+  assert.equal(masked, 'https://discord.com/api/webhooks/123456789012345678/••••••••');
+  assert.equal(masked.includes('abcDEF_-123xyz'), false);
+});
+
+test('bullish cross alert is one simple Buy line with the ticker and price', () => {
+  const payload = buildAlertPayload(sampleAlert);
+  assert.deepEqual(payload, {
+    username: 'Crosswire Screener',
+    allowed_mentions: { parse: [] },
+    content: 'AAPL — Buy at $278.42',
+  });
+  assert.equal(payload.embeds, undefined);
+});
+
+test('bearish cross alert is one simple Sell line with the ticker and price', () => {
+  const payload = buildAlertPayload({
+    ...sampleAlert,
+    direction: 'bearish',
+    price: 100.2,
+    ema: 100.1,
+    vwap: 100.5,
+  });
+  assert.deepEqual(payload, {
+    username: 'Crosswire Screener',
+    allowed_mentions: { parse: [] },
+    content: 'AAPL — Sell at $100.20',
+  });
+  assert.equal(payload.embeds, undefined);
+});
+
+test('alert price keeps the thousands separator for high-priced stocks', () => {
+  const payload = buildAlertPayload({ ...sampleAlert, symbol: 'NFLX', direction: 'bullish', price: 1089.07 });
+  assert.equal(payload.content, 'NFLX — Buy at $1,089.07');
+});
+
+test('delivery posts the payload and retries a Discord 5xx response', async () => {
+  let calls = 0;
+  let received = null;
+  let receivedContentType = '';
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      calls += 1;
+      if (calls === 1) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ message: 'temporary failure' }));
+        return;
+      }
+      received = JSON.parse(body);
+      receivedContentType = req.headers['content-type'];
+      res.writeHead(204);
+      res.end();
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const result = await deliverToDiscord(`http://127.0.0.1:${port}/webhook`, buildTestPayload(), { attempts: 3 });
+    assert.equal(result.ok, true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  assert.equal(calls, 2);
+  assert.equal(receivedContentType, 'application/json');
+  assert.equal(received.username, 'Crosswire Screener');
+  assert.match(received.embeds[0].title, /Crosswire test alert/);
+});
+
+test('delivery reports a rejected webhook without retrying a 4xx', async () => {
+  let calls = 0;
+  const server = http.createServer((req, res) => {
+    calls += 1;
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ message: 'Unknown Webhook' }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const result = await deliverToDiscord(`http://127.0.0.1:${port}/webhook`, buildTestPayload(), { attempts: 3 });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /webhook not found/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.equal(calls, 1);
+});
