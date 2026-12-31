@@ -394,6 +394,7 @@ export default function App() {
   }, [watchlistKey]); // Run when the watchlist membership changes.
 
   const stocks = state?.stocks || [];
+  const marketTrend = state?.marketTrend || null;
   const alerts = state?.alerts || [];
   const watchlist = state?.watchlist || [];
   const selectedStock = stocks.find((stock) => stock.symbol === selected) || stocks[0] || null;
@@ -687,6 +688,31 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        {marketTrend && (
+          <section className={`market-strip ${marketTrend.direction}`} aria-label="Market trend today">
+            <div className="market-strip-main">
+              <span className="market-strip-tag">Market today</span>
+              <b className="market-strip-dir">
+                {marketTrend.direction === 'up' && <TrendingUp size={15} strokeWidth={2.4} />}
+                {marketTrend.direction === 'down' && <TrendingDown size={15} strokeWidth={2.4} />}
+                {marketTrend.label}
+              </b>
+            </div>
+            <div className="market-strip-indexes">
+              {(marketTrend.indexes || []).map((index) => (
+                <span key={index.symbol} className="market-strip-index">
+                  {index.label} <em>{index.symbol}</em>
+                  {Number.isFinite(index.changePct) ? (
+                    <b className={index.changePct >= 0 ? 'up' : 'down'}>{signedPct(index.changePct)}</b>
+                  ) : (
+                    <b className="flat">—</b>
+                  )}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
 
         {notice && (
           <div className="notice-banner" role="alert">

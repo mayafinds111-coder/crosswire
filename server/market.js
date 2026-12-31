@@ -1,6 +1,21 @@
 export const DEFAULT_WATCHLIST = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'AMZN', 'META', 'AMD', 'GOOGL', 'NFLX', 'JPM'];
 
 export const MAX_SYMBOLS = 20;
+
+// Market indexes used only for the daily market trend strip. They are always fed
+// with bars, are never shown as watchlist rows and never raise alerts.
+export const MARKET_INDEXES = [
+  { symbol: 'SPY', label: 'S&P 500' },
+  { symbol: 'QQQ', label: 'Nasdaq 100' },
+];
+
+export function withMarketSymbols(watchlist) {
+  const out = [...watchlist];
+  for (const { symbol } of MARKET_INDEXES) {
+    if (!out.includes(symbol)) out.push(symbol);
+  }
+  return out;
+}
 export const MAX_ALERTS = 60;
 export const MAX_BARS = 170;
 export const CHART_BARS = 46;

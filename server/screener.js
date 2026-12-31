@@ -19,11 +19,13 @@ import {
 import {
   CHART_BARS,
   DEFAULT_WATCHLIST,
+  MARKET_INDEXES,
   MAX_ALERTS,
   MAX_BARS,
   MAX_SYMBOLS,
   normalizeSymbol,
   symbolName,
+  withMarketSymbols,
 } from './market.js';
 import { AlpacaProvider, DemoProvider } from './providers.js';
 
@@ -290,8 +292,9 @@ export class Screener {
     this._bindProvider(provider, token);
 
     try {
-      const seeds = await provider.start([...this.watchlist]);
-      for (const symbol of this.watchlist) {
+      const feedSymbols = withMarketSymbols(this.watchlist);
+      const seeds = await provider.start(feedSymbols);
+      for (const symbol of feedSymbols) {
         const seed = seeds?.[symbol];
         if (seed?.bars?.length) this.bars.set(symbol, seed.bars);
       }
@@ -421,6 +424,7 @@ export class Screener {
    * If EMA 9 crosses back before that, the pending cross is dropped: a fake-out.
    */
   _evaluateSymbol(symbol, now) {
+    if (!this.watchlist.includes(symbol)) return null;
     const bars = this.bars.get(symbol);
     if (!bars?.length) return null;
     const metrics = calcMetrics(bars);
@@ -577,8 +581,9 @@ export class Screener {
     }
 
     // Check the cross right after each trade, so the alert leaves at the moment
-    // EMA 9 crosses VWAP and not on the next 5-second screen pass.
-    if (this.mode === 'live') {
+    // EMA 9 crosses VWAP and not on the next 5-second screen pass. Market index
+    // symbols are fed with bars too, but they never raise alerts.
+    if (this.mode === 'live' && this.watchlist.includes(symbol)) {
       const alert = this._evaluateSymbol(symbol, Date.now());
       if (alert) this._publishAlerts([alert]);
     }
@@ -689,6 +694,34 @@ export class Screener {
     });
   }
 
+  /** Daily direction of the broad market, read from SPY and QQQ versus their prior close. */
+  _buildMarketTrend() {
+    const indexes = MARKET_INDEXES.map(({ symbol, label }) => {
+      const bars = this.bars.get(symbol);
+      const metrics = bars?.length ? calcMetrics(bars) : null;
+      return {
+        symbol,
+        label,
+        price: metrics?.price ?? null,
+        changePct: metrics?.changePct ?? null,
+        side: metrics?.side ?? 0,
+      };
+    });
+    const valid = indexes.filter((index) => Number.isFinite(index.changePct));
+    if (!valid.length) {
+      return { direction: 'flat', label: 'No data', avgChangePct: null, indexes };
+    }
+    const avgChangePct = valid.reduce((sum, index) => sum + index.changePct, 0) / valid.length;
+    // Moves under 0.05% count as flat, so small wobbles do not flip the label.
+    const signs = valid.map((index) => (Math.abs(index.changePct) < 0.05 ? 0 : Math.sign(index.changePct)));
+    let direction = 'mixed';
+    if (signs.every((sign) => sign > 0)) direction = 'up';
+    else if (signs.every((sign) => sign < 0)) direction = 'down';
+    else if (signs.every((sign) => sign === 0)) direction = 'flat';
+    const label = { up: 'Up', down: 'Down', mixed: 'Mixed', flat: 'Flat' }[direction];
+    return { direction, label, avgChangePct, indexes };
+  }
+
   getState() {
     const creds = this._credentialState();
     const effective = this._effectiveAlpaca();
@@ -711,6 +744,7 @@ export class Screener {
         hasSavedCredentials: creds.hasSaved,
       },
       watchlist: [...this.watchlist],
+      marketTrend: this._buildMarketTrend(),
       stocks: this._buildStocks(),
       alerts: this.alerts.map(cloneAlert),
       discord: this._discordMeta(),
@@ -780,17 +814,20 @@ export class Screener {
       const added = symbols.filter((symbol) => !this.watchlist.includes(symbol));
       const removed = this.watchlist.filter((symbol) => !symbols.includes(symbol));
 
+      const indexSet = new Set(MARKET_INDEXES.map((index) => index.symbol));
       let seeds;
       try {
-        seeds = await this.provider.setSymbols(symbols);
+        seeds = await this.provider.setSymbols(withMarketSymbols(symbols));
       } catch (error) {
         throw httpError(502, error?.message || 'Could not load market data for the new symbols.');
       }
 
       for (const symbol of removed) {
-        this.bars.delete(symbol);
         this.prevSides.delete(symbol);
         this.lastCross.delete(symbol);
+        this.pendingCrosses.delete(symbol);
+        // Market index bars stay because the trend strip still needs them.
+        if (!indexSet.has(symbol)) this.bars.delete(symbol);
       }
       for (const symbol of added) {
         this.prevSides.delete(symbol);
