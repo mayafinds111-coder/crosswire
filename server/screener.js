@@ -356,6 +356,57 @@ export class Screener {
     }
   }
 
+  /**
+   * Check one symbol. It recomputes EMA 9 and session VWAP and returns an alert
+   * only when EMA 9 has just crossed VWAP on the live feed.
+   */
+  _evaluateSymbol(symbol, now) {
+    const bars = this.bars.get(symbol);
+    if (!bars?.length) return null;
+    const metrics = calcMetrics(bars);
+    if (!metrics) return null;
+
+    const previousSide = this.prevSides.get(symbol);
+    const direction = detectCross(previousSide, metrics.side);
+    if (metrics.side !== 0) this.prevSides.set(symbol, metrics.side);
+
+    if (!direction) return null;
+    // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
+    // or stay in the alert list as if it were a real signal.
+    if (this.mode !== 'live') return null;
+
+    const webhook = this._effectiveWebhook();
+    const alert = {
+      id: randomUUID(),
+      symbol,
+      name: symbolName(symbol),
+      direction,
+      price: metrics.price,
+      ema: metrics.ema,
+      vwap: metrics.vwap,
+      spread: metrics.spread,
+      spreadPct: metrics.spreadPct,
+      at: now,
+      barTime: metrics.lastBarTime,
+      discord: { status: webhook ? 'pending' : 'disabled' },
+    };
+    this.lastCross.set(symbol, {
+      direction,
+      at: now,
+      price: metrics.price,
+      spreadPct: metrics.spreadPct,
+    });
+    return alert;
+  }
+
+  _publishAlerts(fresh) {
+    if (!fresh.length) return;
+    this.alerts = [...fresh, ...this.alerts].slice(0, MAX_ALERTS);
+    this._broadcastState();
+    this._broadcast('alerts', { alerts: fresh.map(cloneAlert) });
+    for (const alert of fresh) this._queueDiscord(alert);
+  }
+
   /** One screen pass. It recomputes EMA 9 and session VWAP for every watched symbol. */
   async scan() {
     if (this.switching) return;
@@ -364,56 +415,17 @@ export class Screener {
     const fresh = [];
 
     for (const symbol of this.watchlist) {
-      const bars = this.bars.get(symbol);
-      if (!bars?.length) continue;
-      const metrics = calcMetrics(bars);
-      if (!metrics) continue;
-
-      const previousSide = this.prevSides.get(symbol);
-      const direction = detectCross(previousSide, metrics.side);
-      if (metrics.side !== 0) this.prevSides.set(symbol, metrics.side);
-
-      if (!direction) continue;
-      // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
-      // or stay in the alert list as if it were a real signal.
-      if (this.mode !== 'live') continue;
-
-      const webhook = this._effectiveWebhook();
-      const alert = {
-        id: randomUUID(),
-        symbol,
-        name: symbolName(symbol),
-        direction,
-        price: metrics.price,
-        ema: metrics.ema,
-        vwap: metrics.vwap,
-        spread: metrics.spread,
-        spreadPct: metrics.spreadPct,
-        at: now,
-        barTime: metrics.lastBarTime,
-        discord: { status: webhook ? 'pending' : 'disabled' },
-      };
-      fresh.push(alert);
-      this.lastCross.set(symbol, {
-        direction,
-        at: now,
-        price: metrics.price,
-        spreadPct: metrics.spreadPct,
-      });
+      const alert = this._evaluateSymbol(symbol, now);
+      if (alert) fresh.push(alert);
     }
 
     this.lastScanAt = now;
     this.scanCount += 1;
 
     if (fresh.length) {
-      this.alerts = [...fresh, ...this.alerts].slice(0, MAX_ALERTS);
-    }
-
-    this._broadcastState();
-
-    if (fresh.length) {
-      this._broadcast('alerts', { alerts: fresh.map(cloneAlert) });
-      for (const alert of fresh) this._queueDiscord(alert);
+      this._publishAlerts(fresh);
+    } else {
+      this._broadcastState();
     }
   }
 
@@ -435,15 +447,21 @@ export class Screener {
     if (!last || bucket > last.t) {
       bars.push({ t: bucket, o: price, h: price, l: price, c: price, v: volume });
       if (bars.length > MAX_BARS) bars.splice(0, bars.length - MAX_BARS);
-      return;
-    }
-
-    // Late trades from an older bucket are ignored so the current bar cannot jump backwards.
-    if (bucket === last.t) {
+    } else if (bucket === last.t) {
+      // Late trades from an older bucket are ignored so the current bar cannot jump backwards.
       last.c = price;
       if (price > last.h) last.h = price;
       if (price < last.l) last.l = price;
       last.v += volume;
+    } else {
+      return;
+    }
+
+    // Check the cross right after each trade, so the alert leaves at the moment
+    // EMA 9 crosses VWAP and not on the next 5-second screen pass.
+    if (this.mode === 'live') {
+      const alert = this._evaluateSymbol(symbol, Date.now());
+      if (alert) this._publishAlerts([alert]);
     }
   }
 
