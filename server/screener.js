@@ -30,11 +30,12 @@ import { AlpacaProvider, DemoProvider } from './providers.js';
 const LIVE_RETRY_MS = 30000;
 
 // Fake-out filter 1: EMA 9 must pass VWAP by this share of the price before an
-// alert goes out (0.05%).
-const CROSS_GAP_PCT = 0.0005;
+// alert goes out (0.15%). The app uses the free IEX data feed, so small gaps near
+// the line can be noise from the feed and not a real cross on the broker chart.
+const CROSS_GAP_PCT = 0.0015;
 // Fake-out filter 2: EMA 9 must stay on the new side of VWAP this long before an
 // alert goes out.
-const CROSS_HOLD_MS = 30000;
+const CROSS_HOLD_MS = 60000;
 
 // Fake-out filter: at a cross, the bar being built must run at least at the average
 // volume pace of the last VOLUME_LOOKBACK finished bars.
@@ -415,8 +416,8 @@ export class Screener {
   /**
    * Check one symbol on the live chart, including the 3-minute bar still being built.
    * A new EMA 9 x VWAP cross starts when the lines cross. The alert goes out only
-   * after EMA 9 has stayed on the new side for 30 seconds (CROSS_HOLD_MS) with at
-   * least a 0.05% gap (CROSS_GAP_PCT), plus the price and volume checks below.
+   * after EMA 9 has stayed on the new side for 60 seconds (CROSS_HOLD_MS) with at
+   * least a 0.15% gap (CROSS_GAP_PCT), plus the price and volume checks below.
    * If EMA 9 crosses back before that, the pending cross is dropped: a fake-out.
    */
   _evaluateSymbol(symbol, now) {
