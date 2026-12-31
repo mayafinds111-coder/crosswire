@@ -202,9 +202,9 @@ export default function SettingsDrawer({
 
             <div className="discord-format" aria-label="Discord alert format">
               <span className="format-tag buy">Bullish cross</span>
-              <code>AAPL — Buy at $278.42</code>
+              <code>AAPL — EMA 9 crossed above VWAP — Buy at $278.42</code>
               <span className="format-tag sell">Bearish cross</span>
-              <code>AAPL — Sell at $278.42</code>
+              <code>AAPL — EMA 9 crossed below VWAP — Sell at $278.42</code>
             </div>
 
             {discord.configured && (

@@ -31,15 +31,17 @@ function formatPrice(value) {
 
 /**
  * The Discord alert is one short line so it is quick to read and act on:
- *   bullish cross -> "AAPL — Buy at $278.42"
- *   bearish cross -> "AAPL — Sell at $278.42"
+ *   bullish cross -> "AAPL — EMA crossed above VWAP — Buy at $278.42"
+ *   bearish cross -> "AAPL — EMA crossed below VWAP — Sell at $278.42"
  */
 export function buildAlertPayload(alert) {
-  const action = alert.direction === 'bullish' ? 'Buy' : 'Sell';
+  const bullish = alert.direction === 'bullish';
+  const action = bullish ? 'Buy' : 'Sell';
+  const cross = bullish ? 'EMA 9 crossed above VWAP' : 'EMA 9 crossed below VWAP';
   return {
     username: 'Crosswire Screener',
     allowed_mentions: { parse: [] },
-    content: `${alert.symbol} — ${action} at ${formatPrice(alert.price)}`,
+    content: `${alert.symbol} — ${cross} — ${action} at ${formatPrice(alert.price)}`,
   };
 }
 
@@ -51,7 +53,7 @@ export function buildTestPayload() {
       {
         title: '✅ Crosswire test alert',
         description:
-          'Your Discord webhook works. Each EMA 9 × VWAP cross will post as one short line:\n**AAPL — Buy at $278.42** for a bullish cross, or **AAPL — Sell at $278.42** for a bearish cross.',
+          'Your Discord webhook works. Each EMA 9 × VWAP cross will post as one short line:\n**AAPL — EMA 9 crossed above VWAP — Buy at $278.42** for a bullish cross, or **AAPL — EMA 9 crossed below VWAP — Sell at $278.42** for a bearish cross.',
         color: 0x9fe870,
         fields: [
           { name: 'Screen cadence', value: 'Every 5 seconds', inline: true },
