@@ -4,7 +4,6 @@ import path from 'node:path';
 import {
   BAR_MS,
   calcMetrics,
-  detectCross,
   isMarketOpen,
   isRegularSession,
 } from './indicators.js';
@@ -30,9 +29,12 @@ import { AlpacaProvider, DemoProvider } from './providers.js';
 
 const LIVE_RETRY_MS = 30000;
 
-// EMA 9 must pass VWAP by this share of the price before it counts as a cross.
-// It stops tiny price ticks around the line from firing repeat alerts.
-const CROSS_BUFFER_PCT = 0.0003;
+// Fake-out filter 1: EMA 9 must pass VWAP by this share of the price before an
+// alert goes out (0.05%).
+const CROSS_GAP_PCT = 0.0005;
+// Fake-out filter 2: EMA 9 must stay on the new side of VWAP this long before an
+// alert goes out.
+const CROSS_HOLD_MS = 30000;
 
 // Fake-out filter: at a cross, the bar being built must run at least at the average
 // volume pace of the last VOLUME_LOOKBACK finished bars.
@@ -83,6 +85,7 @@ export class Screener {
     this.bars = new Map();
     this.prevSides = new Map();
     this.lastCross = new Map();
+    this.pendingCrosses = new Map();
     this.alerts = [];
 
     this.provider = null;
@@ -277,6 +280,7 @@ export class Screener {
 
     this.prevSides.clear();
     this.lastCross.clear();
+    this.pendingCrosses.clear();
     this.alerts = [];
     this.bars.clear();
     this.fallbackScheduled = false;
@@ -395,6 +399,7 @@ export class Screener {
   // ------------------------------------------------------------------ scanning
 
   _primeSides() {
+    this.pendingCrosses.clear();
     for (const symbol of this.watchlist) {
       const bars = this.bars.get(symbol);
       if (!bars?.length) {
@@ -409,9 +414,10 @@ export class Screener {
 
   /**
    * Check one symbol on the live chart, including the 3-minute bar still being built.
-   * It returns an alert at the moment EMA 9 crosses VWAP. To stop tiny price ticks
-   * near the line from firing again and again, EMA 9 must pass VWAP by a small
-   * buffer before the side changes back.
+   * A new EMA 9 x VWAP cross starts when the lines cross. The alert goes out only
+   * after EMA 9 has stayed on the new side for 30 seconds (CROSS_HOLD_MS) with at
+   * least a 0.05% gap (CROSS_GAP_PCT), plus the price and volume checks below.
+   * If EMA 9 crosses back before that, the pending cross is dropped: a fake-out.
    */
   _evaluateSymbol(symbol, now) {
     const bars = this.bars.get(symbol);
@@ -420,30 +426,47 @@ export class Screener {
     if (!metrics) return null;
 
     const previousSide = this.prevSides.get(symbol);
-    const buffer = Math.max(0.01, (metrics.vwap || 0) * CROSS_BUFFER_PCT);
-    let side = previousSide;
-    if (metrics.spread > buffer) side = 1;
-    else if (metrics.spread < -buffer) side = -1;
+    const side = metrics.side;
 
     // The first side for a symbol is only a starting point. It gives no alert.
     if (previousSide === undefined) {
-      if (side === 1 || side === -1) this.prevSides.set(symbol, side);
+      if (side !== 0) this.prevSides.set(symbol, side);
       return null;
     }
-    const direction = detectCross(previousSide, side);
-    if (!direction) return null;
+
+    // Lines are on the same side as before: any pending cross is gone (fake-out).
+    if (side === 0 || side === previousSide) {
+      this.pendingCrosses.delete(symbol);
+      return null;
+    }
+
+    const direction = side === 1 ? 'bullish' : 'bearish';
+    let pending = this.pendingCrosses.get(symbol);
+    if (!pending || pending.side !== side) {
+      pending = { side, direction, since: now };
+      this.pendingCrosses.set(symbol, pending);
+      return null;
+    }
+
+    // The cross is real only when it holds long enough and the gap is wide enough.
+    if (now - pending.since < CROSS_HOLD_MS) return null;
+    const gap = Math.abs(metrics.spread);
+    const gapNeed = (metrics.vwap || 0) * CROSS_GAP_PCT;
+    if (!(gap >= gapNeed)) return null;
 
     // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
     // or stay in the alert list as if it were a real signal.
     if (this.mode !== 'live') {
       this.prevSides.set(symbol, side);
+      this.pendingCrosses.delete(symbol);
       return null;
     }
 
-    // Fake-out filter. If price or volume does not agree yet, keep the old side so
-    // the same cross is checked again on the next trade, instead of firing now.
+    // Price and volume must agree too. Until they do, the cross stays pending.
     if (!this._crossConfirmed(bars, metrics, direction, now)) return null;
+
     this.prevSides.set(symbol, side);
+    this.pendingCrosses.delete(symbol);
 
     const webhook = this._effectiveWebhook();
     const alert = {
