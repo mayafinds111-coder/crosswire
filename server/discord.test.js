@@ -4,6 +4,7 @@ import http from 'node:http';
 import {
   buildAlertPayload,
   buildTestPayload,
+  deleteDiscordMessage,
   deliverToDiscord,
   isDiscordWebhookUrl,
   maskWebhook,
@@ -110,6 +111,61 @@ test('delivery posts the payload and retries a Discord 5xx response', async () =
   assert.equal(receivedContentType, 'application/json');
   assert.equal(received.username, 'Crosswire Screener');
   assert.match(received.embeds[0].title, /Crosswire test alert/);
+});
+
+test('delivery asks Discord to return the new message and keeps its id', async () => {
+  let method = '';
+  let path = '';
+  const server = http.createServer((req, res) => {
+    method = req.method;
+    path = req.url;
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: '987654321', content: 'AAPL — crossed above — Buy at $278.42' }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const result = await deliverToDiscord(`http://127.0.0.1:${port}/webhook`, buildAlertPayload(sampleAlert));
+    assert.equal(result.ok, true);
+    assert.equal(result.messageId, '987654321');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.equal(method, 'POST');
+  assert.equal(path, '/webhook?wait=true');
+});
+
+test('old message delete uses the webhook delete endpoint and accepts 404 as already gone', async () => {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    req.resume();
+    req.on('end', () => {
+      if (req.url.endsWith('/messages/222')) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ message: 'Unknown Message' }));
+        return;
+      }
+      res.writeHead(204);
+      res.end();
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const deleted = await deleteDiscordMessage(`http://127.0.0.1:${port}/webhook`, '111');
+    const gone = await deleteDiscordMessage(`http://127.0.0.1:${port}/webhook`, '222');
+    const invalid = await deleteDiscordMessage(`http://127.0.0.1:${port}/webhook`, '../bad');
+    assert.equal(deleted.ok, true);
+    assert.equal(gone.ok, true);
+    assert.equal(invalid.ok, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.deepEqual(seen, ['DELETE /webhook/messages/111', 'DELETE /webhook/messages/222']);
 });
 
 test('delivery reports a rejected webhook without retrying a 4xx', async () => {

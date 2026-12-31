@@ -9,8 +9,10 @@ import {
   isRegularSession,
 } from './indicators.js';
 import {
+  DISCORD_HISTORY_LIMIT,
   buildAlertPayload,
   buildTestPayload,
+  deleteDiscordMessage,
   deliverToDiscord,
   isDiscordWebhookUrl,
   maskWebhook,
@@ -33,6 +35,7 @@ const DEFAULT_CONFIG = {
   alpacaKeyId: null,
   alpacaSecret: null,
   watchlist: [...DEFAULT_WATCHLIST],
+  discordMessageIds: [],
 };
 
 function httpError(status, message) {
@@ -90,6 +93,7 @@ export class Screener {
     this.operationToken = 0;
     this.providerQueue = Promise.resolve();
     this.discordQueue = Promise.resolve();
+    this.discordMessageIds = [];
     this.fallbackScheduled = false;
     this.liveRetryTimer = null;
     this.clients = new Set();
@@ -112,11 +116,17 @@ export class Screener {
         }
         const savedWatchlist = normalizeWatchlist(raw.watchlist);
         if (savedWatchlist.length) this.config.watchlist = savedWatchlist;
+        if (Array.isArray(raw.discordMessageIds)) {
+          this.config.discordMessageIds = raw.discordMessageIds
+            .filter((id) => typeof id === 'string' && /^\d+$/.test(id))
+            .slice(-DISCORD_HISTORY_LIMIT);
+        }
       }
     } catch (error) {
       if (error?.code !== 'ENOENT') console.warn(`[crosswire] Could not read saved settings: ${error.message}`);
     }
     this.watchlist = [...this.config.watchlist];
+    this.discordMessageIds = [...this.config.discordMessageIds];
   }
 
   async _persist() {
@@ -498,6 +508,36 @@ export class Screener {
 
   // -------------------------------------------------------------- Discord alerts
 
+  /** Keep only the newest Discord alert messages: delete the oldest when over the limit. */
+  async _pruneDiscordMessages(webhookUrl, messageId) {
+    if (typeof messageId === 'string' && /^\d+$/.test(messageId)) {
+      this.discordMessageIds.push(messageId);
+    }
+    let changed = this.discordMessageIds.length > DISCORD_HISTORY_LIMIT;
+    while (this.discordMessageIds.length > DISCORD_HISTORY_LIMIT) {
+      const oldest = this.discordMessageIds[0];
+      let result = { ok: false };
+      try {
+        result = await deleteDiscordMessage(webhookUrl, oldest);
+      } catch {
+        result = { ok: false };
+      }
+      if (!result.ok) {
+        // Keep the id and try again after the next alert.
+        break;
+      }
+      this.discordMessageIds.shift();
+    }
+    if (changed) {
+      this.config.discordMessageIds = [...this.discordMessageIds];
+      try {
+        await this._persist();
+      } catch (error) {
+        console.warn(`[crosswire] Could not save Discord message list: ${error.message}`);
+      }
+    }
+  }
+
   _queueDiscord(alert) {
     this.discordQueue = this.discordQueue
       .then(async () => {
@@ -509,6 +549,7 @@ export class Screener {
           alert.discord = result.ok
             ? { status: 'sent', deliveredAt: Date.now() }
             : { status: 'failed', error: result.error || 'Discord did not accept the alert.' };
+          if (result.ok) await this._pruneDiscordMessages(webhook.url, result.messageId);
         }
         this._broadcast('alert_update', {
           alert: { id: alert.id, discord: { ...alert.discord } },

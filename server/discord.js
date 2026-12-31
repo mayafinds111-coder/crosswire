@@ -1,6 +1,13 @@
 const WEBHOOK_HOST = /^(?:(?:canary|ptb)\.)?discord(?:app)?\.com$/i;
 const WEBHOOK_PATH = /^\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+\/?$/;
 
+/** How many Discord alert messages to keep. Older alert messages are deleted. */
+export const DISCORD_HISTORY_LIMIT = 50;
+
+function webhookBase(webhookUrl) {
+  return webhookUrl.trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
+}
+
 /** Accept only real Discord webhook URLs. This also prevents the server from posting to arbitrary hosts. */
 export function isDiscordWebhookUrl(value) {
   if (typeof value !== 'string') return false;
@@ -79,7 +86,8 @@ function friendlyDiscordError(status, data) {
 async function postToDiscord(webhookUrl, payload) {
   let response;
   try {
-    response = await fetch(webhookUrl, {
+    // wait=true makes Discord return the new message, so we get its id for cleanup.
+    response = await fetch(`${webhookBase(webhookUrl)}?wait=true`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -90,7 +98,16 @@ async function postToDiscord(webhookUrl, payload) {
     return { ok: false, status: 0, error: timedOut ? 'Discord request timed out.' : 'Could not reach Discord.' };
   }
 
-  if (response.ok) return { ok: true, status: response.status };
+  if (response.ok) {
+    let messageId = null;
+    try {
+      const data = await response.json();
+      if (data && typeof data.id === 'string' && /^\d+$/.test(data.id)) messageId = data.id;
+    } catch {
+      // 204 or empty body: the message posted, but without an id.
+    }
+    return { ok: true, status: response.status, messageId };
+  }
 
   let data = null;
   try {
@@ -104,6 +121,25 @@ async function postToDiscord(webhookUrl, payload) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Delete one message the webhook posted. A 404 means it is already gone. */
+export async function deleteDiscordMessage(webhookUrl, messageId) {
+  if (typeof messageId !== 'string' || !/^\d+$/.test(messageId)) {
+    return { ok: false, status: 0, error: 'Invalid message id.' };
+  }
+  let response;
+  try {
+    response = await fetch(`${webhookBase(webhookUrl)}/messages/${messageId}`, {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    return { ok: false, status: 0, error: timedOut ? 'Discord request timed out.' : 'Could not reach Discord.' };
+  }
+  if (response.ok || response.status === 404) return { ok: true, status: response.status };
+  return { ok: false, status: response.status, error: 'Discord did not delete the old message.' };
 }
 
 /** Post a webhook with a short retry for rate limits, network errors and Discord 5xx responses. */
