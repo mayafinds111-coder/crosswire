@@ -3,19 +3,21 @@ name: Keep Crosswire awake
 # Render free web services stop after 15 minutes with no inbound HTTP traffic.
 # GitHub scheduled runs can be delayed by 30+ minutes, so a run that only pings
 # once leaves the app asleep between pings and live alerts are missed.
-# This job pings every 3 minutes for about 5 hours 50 minutes per run.
-# Two runs per weekday keep the app awake from about 10:00 UTC until about
-# 21:45 UTC, which covers the US session (13:30-20:00 UTC in EDT and
-# 14:30-21:00 UTC in EST) with a wide buffer for GitHub's cron delay:
-#   10:00 UTC run -> pings until about 15:50 UTC
-#   15:45 UTC run -> queued behind the first run, pings until about 21:40 UTC
+# This job pings every 3 minutes for about 6 hours 15 minutes per run.
+# Two runs per weekday keep the app awake from 09:30 UTC to 22:00 UTC.
+# That window covers 5:30 AM - 5:00 PM New York time in both seasons, with a
+# little extra time on one side when the clocks change:
+#   winter (EST): 4:30 AM - 5:00 PM ET
+#   summer (EDT): 5:30 AM - 6:00 PM ET
+#   09:30 UTC run -> pings until 15:45 UTC
+#   15:40 UTC run -> queued behind the first run, pings until 22:00 UTC
 # If a run is delayed, it still starts well before the market opens.
 # Cron times are UTC.
 
 on:
   schedule:
-    - cron: '0 10 * * 1-5'
-    - cron: '45 15 * * 1-5'
+    - cron: '30 9 * * 1-5'
+    - cron: '40 15 * * 1-5'
   workflow_dispatch:
 
 permissions: {}
@@ -27,7 +29,7 @@ concurrency:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 390
     steps:
       - name: Ping the health endpoint every 3 minutes
         env:
@@ -37,7 +39,7 @@ jobs:
         run: |
           url="${CROSSWIRE_URL:-https://crosswire-r5p0.onrender.com}"
           url="${url%/}/api/health"
-          end=$(( $(date +%s) + 5 * 3600 + 50 * 60 ))
+          end=$(( $(date +%s) + 6 * 3600 + 15 * 60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 --retry 2 --retry-delay 5 "$url" || true)
             echo "$(date -u +%H:%M:%S) UTC ping -> HTTP $code"
