@@ -75,6 +75,17 @@ test('alert price keeps the thousands separator for high-priced stocks', () => {
   assert.equal(payload.content, 'NFLX — crossed above — Buy at $1,089.07');
 });
 
+test('alert adds one short market trend line under the alert line', () => {
+  const payload = buildAlertPayload(sampleAlert, { direction: 'down', label: 'Down' });
+  assert.equal(payload.content, 'AAPL — crossed above — Buy at $278.42\nMarket today: Down');
+  assert.equal(payload.embeds, undefined);
+});
+
+test('alert leaves out the market trend line when there is no data', () => {
+  assert.equal(buildAlertPayload(sampleAlert, { direction: 'flat', label: 'No data' }).content, 'AAPL — crossed above — Buy at $278.42');
+  assert.equal(buildAlertPayload(sampleAlert, { direction: 'flat', label: 'Flat' }).content, 'AAPL — crossed above — Buy at $278.42\nMarket today: Flat');
+});
+
 test('delivery posts the payload and retries a Discord 5xx response', async () => {
   let calls = 0;
   let received = null;

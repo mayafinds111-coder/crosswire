@@ -628,7 +628,8 @@ export class Screener {
         if (!webhook) {
           alert.discord = { status: 'disabled' };
         } else {
-          const result = await deliverToDiscord(webhook.url, buildAlertPayload(alert), { attempts: 3 });
+          const payload = buildAlertPayload(alert, this._buildMarketTrend());
+          const result = await deliverToDiscord(webhook.url, payload, { attempts: 3 });
           alert.discord = result.ok
             ? { status: 'sent', deliveredAt: Date.now() }
             : { status: 'failed', error: result.error || 'Discord did not accept the alert.' };

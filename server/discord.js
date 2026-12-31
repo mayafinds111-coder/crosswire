@@ -40,15 +40,20 @@ function formatPrice(value) {
  * The Discord alert is one short line so it is quick to read and act on:
  *   bullish cross -> "AAPL — crossed above — Buy at $278.42"
  *   bearish cross -> "AAPL — crossed below — Sell at $278.42"
+ * When the daily market trend has a label (Up, Down, Mixed or Flat), a second
+ * short line is added: "Market today: Down".
  */
-export function buildAlertPayload(alert) {
+export function buildAlertPayload(alert, marketTrend) {
   const bullish = alert.direction === 'bullish';
   const action = bullish ? 'Buy' : 'Sell';
   const cross = bullish ? 'crossed above' : 'crossed below';
+  const lines = [`${alert.symbol} — ${cross} — ${action} at ${formatPrice(alert.price)}`];
+  const trendLabel = typeof marketTrend?.label === 'string' ? marketTrend.label.trim() : '';
+  if (trendLabel && trendLabel !== 'No data') lines.push(`Market today: ${trendLabel}`);
   return {
     username: 'Crosswire Screener',
     allowed_mentions: { parse: [] },
-    content: `${alert.symbol} — ${cross} — ${action} at ${formatPrice(alert.price)}`,
+    content: lines.join('\n'),
   };
 }
 
