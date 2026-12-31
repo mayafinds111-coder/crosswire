@@ -384,10 +384,21 @@ export class Screener {
 
   // ------------------------------------------------------------------ scanning
 
-  _primeSides() {
+  /**
+   * Closed 3-minute bars only. The bar that is still being built is left out,
+   * so the EMA 9 x VWAP cross is judged on finished bars and not on every price tick.
+   */
+  _closedBars(symbol, now) {
+    const bars = this.bars.get(symbol);
+    if (!bars?.length) return [];
+    const last = bars[bars.length - 1];
+    return last.t + BAR_MS <= now ? bars : bars.slice(0, -1);
+  }
+
+  _primeSides(now = Date.now()) {
     for (const symbol of this.watchlist) {
-      const bars = this.bars.get(symbol);
-      if (!bars?.length) {
+      const bars = this._closedBars(symbol, now);
+      if (!bars.length) {
         this.prevSides.delete(symbol);
         continue;
       }
@@ -398,12 +409,12 @@ export class Screener {
   }
 
   /**
-   * Check one symbol. It recomputes EMA 9 and session VWAP and returns an alert
-   * only when EMA 9 has just crossed VWAP on the live feed.
+   * Check one symbol. It recomputes EMA 9 and session VWAP on closed 3-minute bars
+   * and returns an alert only when EMA 9 has just crossed VWAP on the live feed.
    */
   _evaluateSymbol(symbol, now) {
-    const bars = this.bars.get(symbol);
-    if (!bars?.length) return null;
+    const bars = this._closedBars(symbol, now);
+    if (!bars.length) return null;
     const metrics = calcMetrics(bars);
     if (!metrics) return null;
 
