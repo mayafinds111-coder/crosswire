@@ -34,6 +34,12 @@ const LIVE_RETRY_MS = 30000;
 // It stops tiny price ticks around the line from firing repeat alerts.
 const CROSS_BUFFER_PCT = 0.0003;
 
+// Fake-out filter: at a cross, the bar being built must run at least at the average
+// volume pace of the last VOLUME_LOOKBACK finished bars.
+const VOLUME_LOOKBACK = 10;
+const VOLUME_CONFIRM_RATIO = 1;
+const MIN_ELAPSED_FRACTION = 0.15;
+
 const DEFAULT_CONFIG = {
   discordWebhook: null,
   alpacaKeyId: null,
@@ -420,13 +426,24 @@ export class Screener {
     else if (metrics.spread < -buffer) side = -1;
 
     // The first side for a symbol is only a starting point. It gives no alert.
-    const direction = previousSide === undefined ? null : detectCross(previousSide, side);
-    if (side !== previousSide && (side === 1 || side === -1)) this.prevSides.set(symbol, side);
-
+    if (previousSide === undefined) {
+      if (side === 1 || side === -1) this.prevSides.set(symbol, side);
+      return null;
+    }
+    const direction = detectCross(previousSide, side);
     if (!direction) return null;
+
     // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
     // or stay in the alert list as if it were a real signal.
-    if (this.mode !== 'live') return null;
+    if (this.mode !== 'live') {
+      this.prevSides.set(symbol, side);
+      return null;
+    }
+
+    // Fake-out filter. If price or volume does not agree yet, keep the old side so
+    // the same cross is checked again on the next trade, instead of firing now.
+    if (!this._crossConfirmed(bars, metrics, direction, now)) return null;
+    this.prevSides.set(symbol, side);
 
     const webhook = this._effectiveWebhook();
     const alert = {
@@ -450,6 +467,31 @@ export class Screener {
       spreadPct: metrics.spreadPct,
     });
     return alert;
+  }
+
+  /**
+   * Fake-out filter for a new EMA 9 x VWAP cross:
+   *  1. The price must be on the same side of VWAP as the cross.
+   *  2. The bar being built must run at or above the average volume pace of the
+   *     last 10 finished bars. A cross on quiet volume waits for volume to show up.
+   */
+  _crossConfirmed(bars, metrics, direction, now) {
+    if (!Number.isFinite(metrics.price) || !Number.isFinite(metrics.vwap)) return false;
+    if (direction === 'bullish' && metrics.price <= metrics.vwap) return false;
+    if (direction === 'bearish' && metrics.price >= metrics.vwap) return false;
+
+    const last = bars[bars.length - 1];
+    const prior = bars.slice(Math.max(0, bars.length - 1 - VOLUME_LOOKBACK), bars.length - 1);
+    const volumes = prior.map((bar) => bar.v).filter((v) => Number.isFinite(v) && v > 0);
+    if (!volumes.length) return true;
+    const average = volumes.reduce((sum, v) => sum + v, 0) / volumes.length;
+    if (!(average > 0)) return true;
+
+    const elapsed = Math.min(Math.max(now - last.t, 0), BAR_MS);
+    const fraction = Math.max(elapsed / BAR_MS, MIN_ELAPSED_FRACTION);
+    const barVolume = Number.isFinite(last.v) && last.v > 0 ? last.v : 0;
+    const pace = barVolume / fraction;
+    return pace >= average * VOLUME_CONFIRM_RATIO;
   }
 
   _publishAlerts(fresh) {
