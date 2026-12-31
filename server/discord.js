@@ -38,16 +38,15 @@ function formatPrice(value) {
 
 /**
  * The Discord alert is one short line so it is quick to read and act on:
- *   bullish cross -> "AAPL — crossed above — Buy at $278.42"
- *   bearish cross -> "AAPL — crossed below — Sell at $278.42"
+ *   bullish cross -> "AAPL — crossed above — $278.42"
+ *   bearish cross -> "AAPL — crossed below — $278.42"
  * When the daily market trend has a label (Up, Down, Mixed or Flat), a second
  * short line is added: "Market today: Down".
  */
 export function buildAlertPayload(alert, marketTrend) {
   const bullish = alert.direction === 'bullish';
-  const action = bullish ? 'Buy' : 'Sell';
   const cross = bullish ? 'crossed above' : 'crossed below';
-  const lines = [`${alert.symbol} — ${cross} — ${action} at ${formatPrice(alert.price)}`];
+  const lines = [`${alert.symbol} — ${cross} — ${formatPrice(alert.price)}`];
   const trendLabel = typeof marketTrend?.label === 'string' ? marketTrend.label.trim() : '';
   if (trendLabel && trendLabel !== 'No data') lines.push(`Market today: ${trendLabel}`);
   return {
@@ -65,7 +64,7 @@ export function buildTestPayload() {
       {
         title: '✅ Crosswire test alert',
         description:
-          'Your Discord webhook works. Each EMA 9 × VWAP cross will post as one short line:\n**AAPL — crossed above — Buy at $278.42** for a bullish cross, or **AAPL — crossed below — Sell at $278.42** for a bearish cross.',
+          'Your Discord webhook works. Each EMA 9 × VWAP cross will post as one short line:\n**AAPL — crossed above — $278.42** for a bullish cross, or **AAPL — crossed below — $278.42** for a bearish cross.',
         color: 0x9fe870,
         fields: [
           { name: 'Screen cadence', value: 'Every 5 seconds', inline: true },
