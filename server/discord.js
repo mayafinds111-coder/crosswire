@@ -36,17 +36,30 @@ function formatPrice(value) {
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+export function formatAlertTime(value) {
+  if (!Number.isFinite(value)) return null;
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(value));
+  return `${clock} ET`;
+}
+
 /**
- * The Discord alert is one short line so it is quick to read and act on:
+ * The Discord alert is short so it is quick to read and act on:
  *   bullish cross -> "AAPL — crossed above — $278.42"
  *   bearish cross -> "AAPL — crossed below — $278.42"
- * When the daily market trend has a label (Up, Down, Mixed or Flat), a second
- * short line is added: "Market today: Down".
+ * The next line is the trigger time in New York time: "9:32 AM ET".
+ * When the daily market trend has a label (Up, Down, Mixed or Flat), one
+ * more short line is added: "Market today: Down".
  */
 export function buildAlertPayload(alert, marketTrend) {
   const bullish = alert.direction === 'bullish';
   const cross = bullish ? 'crossed above' : 'crossed below';
   const lines = [`${alert.symbol} — ${cross} — ${formatPrice(alert.price)}`];
+  const timeLabel = formatAlertTime(alert.at);
+  if (timeLabel) lines.push(timeLabel);
   const trendLabel = typeof marketTrend?.label === 'string' ? marketTrend.label.trim() : '';
   if (trendLabel && trendLabel !== 'No data') lines.push(`Market today: ${trendLabel}`);
   return {
@@ -64,7 +77,7 @@ export function buildTestPayload() {
       {
         title: '✅ Crosswire test alert',
         description:
-          'Your Discord webhook works. Each EMA 9 × VWAP cross will post as one short line:\n**AAPL — crossed above — $278.42** for a bullish cross, or **AAPL — crossed below — $278.42** for a bearish cross.',
+          'Your Discord webhook works. Each EMA 9 × VWAP cross will post as short lines:\n**AAPL — crossed above — $278.42**\n**9:32 AM ET**\n**Market today: Down**\nThe second line is the trigger time in New York time.',
         color: 0x9fe870,
         fields: [
           { name: 'Screen cadence', value: 'Every 5 seconds', inline: true },
