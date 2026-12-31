@@ -695,7 +695,7 @@ export class Screener {
     });
   }
 
-  /** Daily direction of the broad market, read from SPY and QQQ versus their prior close. */
+  /** Daily direction of the broad market, read from SPY, QQQ and DIA versus their prior close. */
   _buildMarketTrend() {
     const indexes = MARKET_INDEXES.map(({ symbol, label }) => {
       const bars = this.bars.get(symbol);
@@ -715,11 +715,11 @@ export class Screener {
     const avgChangePct = valid.reduce((sum, index) => sum + index.changePct, 0) / valid.length;
     // Moves under 0.05% count as flat, so small wobbles do not flip the label.
     const signs = valid.map((index) => (Math.abs(index.changePct) < 0.05 ? 0 : Math.sign(index.changePct)));
-    let direction = 'mixed';
-    if (signs.every((sign) => sign > 0)) direction = 'up';
-    else if (signs.every((sign) => sign < 0)) direction = 'down';
-    else if (signs.every((sign) => sign === 0)) direction = 'flat';
-    const label = { up: 'Up', down: 'Down', mixed: 'Mixed', flat: 'Flat' }[direction];
+    // Majority rule: more indexes up means Up, more down means Down.
+    const up = signs.filter((sign) => sign > 0).length;
+    const down = signs.filter((sign) => sign < 0).length;
+    const direction = up > down ? 'up' : down > up ? 'down' : 'flat';
+    const label = { up: 'Up', down: 'Down', flat: 'Flat' }[direction];
     return { direction, label, avgChangePct, indexes };
   }
 

@@ -7,6 +7,7 @@ export const MAX_SYMBOLS = 20;
 export const MARKET_INDEXES = [
   { symbol: 'SPY', label: 'S&P 500' },
   { symbol: 'QQQ', label: 'Nasdaq 100' },
+  { symbol: 'DIA', label: 'Dow Jones' },
 ];
 
 export function withMarketSymbols(watchlist) {
@@ -40,6 +41,7 @@ export const SYMBOL_INFO = {
   UBER: { name: 'Uber', base: 88.7 },
   SPY: { name: 'SPDR S&P 500 ETF', base: 684.2 },
   QQQ: { name: 'Invesco QQQ Trust', base: 612.8 },
+  DIA: { name: 'SPDR Dow Jones ETF', base: 446.3 },
   DIS: { name: 'Walt Disney', base: 114.3 },
   BAC: { name: 'Bank of America', base: 52.6 },
   V: { name: 'Visa', base: 346.8 },
