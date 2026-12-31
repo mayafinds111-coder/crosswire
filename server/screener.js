@@ -30,6 +30,10 @@ import { AlpacaProvider, DemoProvider } from './providers.js';
 
 const LIVE_RETRY_MS = 30000;
 
+// EMA 9 must pass VWAP by this share of the price before it counts as a cross.
+// It stops tiny price ticks around the line from firing repeat alerts.
+const CROSS_BUFFER_PCT = 0.0003;
+
 const DEFAULT_CONFIG = {
   discordWebhook: null,
   alpacaKeyId: null,
@@ -384,21 +388,10 @@ export class Screener {
 
   // ------------------------------------------------------------------ scanning
 
-  /**
-   * Closed 3-minute bars only. The bar that is still being built is left out,
-   * so the EMA 9 x VWAP cross is judged on finished bars and not on every price tick.
-   */
-  _closedBars(symbol, now) {
-    const bars = this.bars.get(symbol);
-    if (!bars?.length) return [];
-    const last = bars[bars.length - 1];
-    return last.t + BAR_MS <= now ? bars : bars.slice(0, -1);
-  }
-
-  _primeSides(now = Date.now()) {
+  _primeSides() {
     for (const symbol of this.watchlist) {
-      const bars = this._closedBars(symbol, now);
-      if (!bars.length) {
+      const bars = this.bars.get(symbol);
+      if (!bars?.length) {
         this.prevSides.delete(symbol);
         continue;
       }
@@ -409,18 +402,26 @@ export class Screener {
   }
 
   /**
-   * Check one symbol. It recomputes EMA 9 and session VWAP on closed 3-minute bars
-   * and returns an alert only when EMA 9 has just crossed VWAP on the live feed.
+   * Check one symbol on the live chart, including the 3-minute bar still being built.
+   * It returns an alert at the moment EMA 9 crosses VWAP. To stop tiny price ticks
+   * near the line from firing again and again, EMA 9 must pass VWAP by a small
+   * buffer before the side changes back.
    */
   _evaluateSymbol(symbol, now) {
-    const bars = this._closedBars(symbol, now);
-    if (!bars.length) return null;
+    const bars = this.bars.get(symbol);
+    if (!bars?.length) return null;
     const metrics = calcMetrics(bars);
     if (!metrics) return null;
 
     const previousSide = this.prevSides.get(symbol);
-    const direction = detectCross(previousSide, metrics.side);
-    if (metrics.side !== 0) this.prevSides.set(symbol, metrics.side);
+    const buffer = Math.max(0.01, (metrics.vwap || 0) * CROSS_BUFFER_PCT);
+    let side = previousSide;
+    if (metrics.spread > buffer) side = 1;
+    else if (metrics.spread < -buffer) side = -1;
+
+    // The first side for a symbol is only a starting point. It gives no alert.
+    const direction = previousSide === undefined ? null : detectCross(previousSide, side);
+    if (side !== previousSide && (side === 1 || side === -1)) this.prevSides.set(symbol, side);
 
     if (!direction) return null;
     // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
