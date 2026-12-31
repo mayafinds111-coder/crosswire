@@ -46,14 +46,23 @@ export function formatAlertTime(value) {
   return `${clock} ET`;
 }
 
-/** Green for a cross above, red for a cross below. */
-export const ALERT_COLOR_ABOVE = 0x57f287;
-export const ALERT_COLOR_BELOW = 0xed4245;
+/** Box color follows the market trend for the day. */
+export const TREND_COLOR_UP = 0x57f287;
+export const TREND_COLOR_DOWN = 0xed4245;
+export const TREND_COLOR_FLAT = 0x99aab5;
+
+/** Green for Up, red for Down, gray for Flat and for no data. */
+export function alertColor(marketTrend) {
+  const trend = typeof marketTrend?.label === 'string' ? marketTrend.label.trim().toLowerCase() : '';
+  if (trend === 'up') return TREND_COLOR_UP;
+  if (trend === 'down') return TREND_COLOR_DOWN;
+  return TREND_COLOR_FLAT;
+}
 
 /**
  * Each alert is one colored box (Discord embed):
- *   bullish cross -> green box, title "AAPL — crossed above — $278.42"
- *   bearish cross -> red box, title "AAPL — crossed below — $278.42"
+ *   title "AAPL — crossed above — $278.42" (or "crossed below")
+ *   box color = market trend for the day: green Up, red Down, gray Flat.
  * Under the title: the trigger time in New York time ("9:32 AM ET"), and
  * when the daily market trend has a label (Up, Down, Flat), one more short
  * line: "Market today: Down".
@@ -68,7 +77,7 @@ export function buildAlertPayload(alert, marketTrend) {
   if (trendLabel && trendLabel !== 'No data') lines.push(`Market today: ${trendLabel}`);
   const embed = {
     title: `${alert.symbol} — ${cross} — ${formatPrice(alert.price)}`,
-    color: bullish ? ALERT_COLOR_ABOVE : ALERT_COLOR_BELOW,
+    color: alertColor(marketTrend),
   };
   if (lines.length) embed.description = lines.join('\n');
   return {
@@ -86,7 +95,7 @@ export function buildTestPayload() {
       {
         title: '✅ Crosswire test alert',
         description:
-          'Your Discord webhook works. Each EMA 9 × VWAP cross will post in its own box. A cross above is green, a cross below is red.\nExample: **AAPL — crossed above — $278.42** / 9:32 AM ET / Market today: Down',
+          'Your Discord webhook works. Each EMA 9 × VWAP cross will post in its own box. The box color follows the market trend for the day: green for Up, red for Down, gray for Flat.\nExample: **AAPL — crossed above — $278.42** / 9:32 AM ET / Market today: Down',
         color: 0x9fe870,
         fields: [
           { name: 'Screen cadence', value: 'Every 5 seconds', inline: true },
