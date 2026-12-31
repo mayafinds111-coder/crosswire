@@ -229,6 +229,7 @@ export class Screener {
 
     this.prevSides.clear();
     this.lastCross.clear();
+    this.alerts = [];
     this.bars.clear();
     this.fallbackScheduled = false;
     this.connected = false;
@@ -373,6 +374,9 @@ export class Screener {
       if (metrics.side !== 0) this.prevSides.set(symbol, metrics.side);
 
       if (!direction) continue;
+      // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
+      // or stay in the alert list as if it were a real signal.
+      if (this.mode !== 'live') continue;
 
       const webhook = this._effectiveWebhook();
       const alert = {
