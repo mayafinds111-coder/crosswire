@@ -26,6 +26,8 @@ import {
 } from './market.js';
 import { AlpacaProvider, DemoProvider } from './providers.js';
 
+const LIVE_RETRY_MS = 30000;
+
 const DEFAULT_CONFIG = {
   discordWebhook: null,
   alpacaKeyId: null,
@@ -89,6 +91,7 @@ export class Screener {
     this.providerQueue = Promise.resolve();
     this.discordQueue = Promise.resolve();
     this.fallbackScheduled = false;
+    this.liveRetryTimer = null;
     this.clients = new Set();
   }
 
@@ -211,7 +214,32 @@ export class Screener {
     this._broadcastState();
   }
 
+  _clearLiveRetry() {
+    if (this.liveRetryTimer) clearTimeout(this.liveRetryTimer);
+    this.liveRetryTimer = null;
+  }
+
+  _scheduleLiveRetry() {
+    if (this.liveRetryTimer) return;
+    if (!this._effectiveAlpaca()) return;
+    this.liveRetryTimer = setTimeout(() => {
+      this.liveRetryTimer = null;
+      this._retryLive().catch((error) => console.error('[crosswire] Live retry failed:', error));
+    }, LIVE_RETRY_MS);
+    if (this.liveRetryTimer.unref) this.liveRetryTimer.unref();
+  }
+
+  async _retryLive() {
+    if (this.mode === 'live') return;
+    const creds = this._effectiveAlpaca();
+    if (!creds) return;
+    const result = await this._runLiveSwitch(creds, { persist: false });
+    // A failed retry leaves demo data running; try again on the next timer tick.
+    if (!result.ok) this._scheduleLiveRetry();
+  }
+
   async _installProvider(provider, { mode, feed, notice = null }) {
+    this._clearLiveRetry();
     this.switching = true;
     const token = this.operationToken + 1;
     this.operationToken = token;
@@ -279,6 +307,7 @@ export class Screener {
 
   async _runDemoSwitch() {
     return this._enqueue(async () => {
+      this._clearLiveRetry();
       const provider = new DemoProvider(this.demoOptions);
       await this._installProvider(provider, { mode: 'demo', feed: null, notice: null });
       this._primeSides();
@@ -301,6 +330,7 @@ export class Screener {
         });
         this._primeSides();
         this._broadcastState();
+        this._scheduleLiveRetry();
         return { ok: false, error: message };
       }
 
@@ -335,6 +365,7 @@ export class Screener {
         });
         this._primeSides();
         this._broadcastState();
+        this._scheduleLiveRetry();
       } catch (error) {
         console.error('[crosswire] Could not start the fallback feed:', error);
       }
@@ -739,6 +770,7 @@ export class Screener {
   async shutdown() {
     if (this.scanTimer) clearInterval(this.scanTimer);
     this.scanTimer = null;
+    this._clearLiveRetry();
     this.operationToken += 1;
     const provider = this.provider;
     this.provider = null;
