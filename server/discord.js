@@ -46,26 +46,35 @@ export function formatAlertTime(value) {
   return `${clock} ET`;
 }
 
+/** Green for a cross above, red for a cross below. */
+export const ALERT_COLOR_ABOVE = 0x57f287;
+export const ALERT_COLOR_BELOW = 0xed4245;
+
 /**
- * The Discord alert is short so it is quick to read and act on:
- *   bullish cross -> "AAPL — crossed above — $278.42"
- *   bearish cross -> "AAPL — crossed below — $278.42"
- * The next line is the trigger time in New York time: "9:32 AM ET".
- * When the daily market trend has a label (Up, Down, Mixed or Flat), one
- * more short line is added: "Market today: Down".
+ * Each alert is one colored box (Discord embed):
+ *   bullish cross -> green box, title "AAPL — crossed above — $278.42"
+ *   bearish cross -> red box, title "AAPL — crossed below — $278.42"
+ * Under the title: the trigger time in New York time ("9:32 AM ET"), and
+ * when the daily market trend has a label (Up, Down, Flat), one more short
+ * line: "Market today: Down".
  */
 export function buildAlertPayload(alert, marketTrend) {
   const bullish = alert.direction === 'bullish';
   const cross = bullish ? 'crossed above' : 'crossed below';
-  const lines = [`${alert.symbol} — ${cross} — ${formatPrice(alert.price)}`];
+  const lines = [];
   const timeLabel = formatAlertTime(alert.at);
   if (timeLabel) lines.push(timeLabel);
   const trendLabel = typeof marketTrend?.label === 'string' ? marketTrend.label.trim() : '';
   if (trendLabel && trendLabel !== 'No data') lines.push(`Market today: ${trendLabel}`);
+  const embed = {
+    title: `${alert.symbol} — ${cross} — ${formatPrice(alert.price)}`,
+    color: bullish ? ALERT_COLOR_ABOVE : ALERT_COLOR_BELOW,
+  };
+  if (lines.length) embed.description = lines.join('\n');
   return {
     username: 'Crosswire Screener',
     allowed_mentions: { parse: [] },
-    content: lines.join('\n'),
+    embeds: [embed],
   };
 }
 
@@ -77,7 +86,7 @@ export function buildTestPayload() {
       {
         title: '✅ Crosswire test alert',
         description:
-          'Your Discord webhook works. Each EMA 9 × VWAP cross will post as short lines:\n**AAPL — crossed above — $278.42**\n**9:32 AM ET**\n**Market today: Down**\nThe second line is the trigger time in New York time.',
+          'Your Discord webhook works. Each EMA 9 × VWAP cross will post in its own box. A cross above is green, a cross below is red.\nExample: **AAPL — crossed above — $278.42** / 9:32 AM ET / Market today: Down',
         color: 0x9fe870,
         fields: [
           { name: 'Screen cadence', value: 'Every 5 seconds', inline: true },

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {
+  ALERT_COLOR_ABOVE,
+  ALERT_COLOR_BELOW,
   buildAlertPayload,
   buildTestPayload,
   deleteDiscordMessage,
@@ -45,17 +47,24 @@ test('masked webhook keeps the id but never the token', () => {
   assert.equal(masked.includes('abcDEF_-123xyz'), false);
 });
 
-test('bullish cross alert says crossed above and the price', () => {
+test('bullish cross alert is one green box with title, time and price', () => {
   const payload = buildAlertPayload(sampleAlert);
   assert.deepEqual(payload, {
     username: 'Crosswire Screener',
     allowed_mentions: { parse: [] },
-    content: 'AAPL — crossed above — $278.42\n1:30 PM ET',
+    embeds: [
+      {
+        title: 'AAPL — crossed above — $278.42',
+        color: 0x57f287,
+        description: '1:30 PM ET',
+      },
+    ],
   });
-  assert.equal(payload.embeds, undefined);
+  assert.equal(ALERT_COLOR_ABOVE, 0x57f287);
+  assert.equal(payload.content, undefined);
 });
 
-test('bearish cross alert says crossed below and the price', () => {
+test('bearish cross alert is one red box with title, time and price', () => {
   const payload = buildAlertPayload({
     ...sampleAlert,
     direction: 'bearish',
@@ -63,17 +72,21 @@ test('bearish cross alert says crossed below and the price', () => {
     ema: 100.1,
     vwap: 100.5,
   });
-  assert.deepEqual(payload, {
-    username: 'Crosswire Screener',
-    allowed_mentions: { parse: [] },
-    content: 'AAPL — crossed below — $100.20\n1:30 PM ET',
-  });
-  assert.equal(payload.embeds, undefined);
+  assert.deepEqual(payload.embeds, [
+    {
+      title: 'AAPL — crossed below — $100.20',
+      color: 0xed4245,
+      description: '1:30 PM ET',
+    },
+  ]);
+  assert.equal(ALERT_COLOR_BELOW, 0xed4245);
+  assert.equal(payload.content, undefined);
 });
 
 test('alert price keeps the thousands separator for high-priced stocks', () => {
   const payload = buildAlertPayload({ ...sampleAlert, symbol: 'NFLX', direction: 'bullish', price: 1089.07 });
-  assert.equal(payload.content, 'NFLX — crossed above — $1,089.07\n1:30 PM ET');
+  assert.equal(payload.embeds[0].title, 'NFLX — crossed above — $1,089.07');
+  assert.equal(payload.embeds[0].color, 0x57f287);
 });
 
 test('alert shows the trigger time in New York time', () => {
@@ -82,15 +95,19 @@ test('alert shows the trigger time in New York time', () => {
   assert.equal(formatAlertTime(undefined), null);
 });
 
-test('alert adds one short market trend line under the alert line', () => {
+test('alert adds one short market trend line inside the box', () => {
   const payload = buildAlertPayload(sampleAlert, { direction: 'down', label: 'Down' });
-  assert.equal(payload.content, 'AAPL — crossed above — $278.42\n1:30 PM ET\nMarket today: Down');
-  assert.equal(payload.embeds, undefined);
+  assert.equal(payload.embeds[0].title, 'AAPL — crossed above — $278.42');
+  assert.equal(payload.embeds[0].description, '1:30 PM ET\nMarket today: Down');
+  assert.equal(payload.embeds[0].color, 0x57f287);
 });
 
 test('alert leaves out the market trend line when there is no data', () => {
-  assert.equal(buildAlertPayload(sampleAlert, { direction: 'flat', label: 'No data' }).content, 'AAPL — crossed above — $278.42\n1:30 PM ET');
-  assert.equal(buildAlertPayload(sampleAlert, { direction: 'flat', label: 'Flat' }).content, 'AAPL — crossed above — $278.42\n1:30 PM ET\nMarket today: Flat');
+  assert.equal(buildAlertPayload(sampleAlert, { direction: 'flat', label: 'No data' }).embeds[0].description, '1:30 PM ET');
+  assert.equal(
+    buildAlertPayload(sampleAlert, { direction: 'flat', label: 'Flat' }).embeds[0].description,
+    '1:30 PM ET\nMarket today: Flat',
+  );
 });
 
 test('delivery posts the payload and retries a Discord 5xx response', async () => {
