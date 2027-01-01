@@ -59,6 +59,9 @@ export function alertColor(marketTrend) {
   return TREND_COLOR_FLAT;
 }
 
+/** Shown at the bottom of every alert box. */
+export const ALERT_DISCLAIMER = 'This is not financial advice, trade at your own risk';
+
 /**
  * Each alert is one colored box (Discord embed):
  *   title "AAPL — crossed above — $278.42" (or "crossed below")
@@ -80,6 +83,7 @@ export function buildAlertPayload(alert, marketTrend) {
     color: alertColor(marketTrend),
   };
   if (lines.length) embed.description = lines.join('\n');
+  embed.footer = { text: ALERT_DISCLAIMER };
   return {
     username: 'Crosswire Screener',
     allowed_mentions: { parse: [] },

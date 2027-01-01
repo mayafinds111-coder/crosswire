@@ -59,6 +59,7 @@ test('bullish cross alert is one box with title, time and price', () => {
         title: 'AAPL — crossed above — $278.42',
         color: 0x99aab5,
         description: '1:30 PM ET',
+        footer: { text: 'This is not financial advice, trade at your own risk' },
       },
     ],
   });
