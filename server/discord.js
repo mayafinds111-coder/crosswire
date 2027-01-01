@@ -97,16 +97,16 @@ export function buildTestPayload() {
     allowed_mentions: { parse: [] },
     embeds: [
       {
-        title: '✅ Crosswire test alert',
+        title: '✅ Crosswire test alert — EMA 9 crossed above VWAP',
         description:
-          'Your Discord webhook works. Each EMA 9 × VWAP cross will post in its own box. The box color follows the market trend for the day: green for Up, red for Down, gray for Flat.\nExample: **AAPL — EMA 9 crossed above VWAP — $278.42** / 9:32 AM ET / Market today: Down',
+          'Your Discord webhook works. Each alert says when EMA 9 crossed above or below VWAP. The box color follows the market trend for the day: green for Up, red for Down, gray for Flat.\nExample: **AAPL — EMA 9 crossed above VWAP — $278.42** / 9:32 AM ET / Market today: Down',
         color: 0x9fe870,
         fields: [
           { name: 'Screen cadence', value: 'Every 5 seconds', inline: true },
           { name: 'Signal', value: 'EMA 9 × VWAP crossover', inline: true },
           { name: 'Chart', value: '3-minute bars', inline: true },
         ],
-        footer: { text: 'Crosswire · Test notification' },
+        footer: { text: ALERT_DISCLAIMER },
         timestamp: new Date().toISOString(),
       },
     ],

@@ -164,6 +164,12 @@ test('delivery posts the payload and retries a Discord 5xx response', async () =
   assert.match(received.embeds[0].title, /Crosswire test alert/);
 });
 
+test('test alert shows the cross wording and the disclaimer at the bottom', () => {
+  const embed = buildTestPayload().embeds[0];
+  assert.equal(embed.title, '✅ Crosswire test alert — EMA 9 crossed above VWAP');
+  assert.equal(embed.footer.text, 'This is not financial advice, trade at your own risk');
+});
+
 test('delivery asks Discord to return the new message and keeps its id', async () => {
   let method = '';
   let path = '';
