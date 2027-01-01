@@ -404,15 +404,18 @@ export class Screener {
   }
 
   /**
-   * Check one symbol on the live chart, including the 3-minute bar still being built.
-   * An alert goes out the moment EMA 9 crosses above VWAP (bullish) or below VWAP
-   * (bearish). There are no extra filters: the cross itself is the signal.
+   * Check one symbol on closed 3-minute bars only, the same bars a 3-minute chart
+   * shows. The bar still being built is ignored. When a 3-minute bar closes on the
+   * other side of VWAP, EMA 9 has crossed: above VWAP is bullish, below is bearish.
+   * There are no extra filters: the cross itself is the signal.
    */
   _evaluateSymbol(symbol, now) {
     if (!this.watchlist.includes(symbol)) return null;
     const bars = this.bars.get(symbol);
     if (!bars?.length) return null;
-    const metrics = calcMetrics(bars);
+    const closed = bars.filter((bar) => bar.t + BAR_MS <= now);
+    if (!closed.length) return null;
+    const metrics = calcMetrics(closed);
     if (!metrics) return null;
 
     const previousSide = this.prevSides.get(symbol);
