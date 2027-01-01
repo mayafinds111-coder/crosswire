@@ -4,6 +4,8 @@ import path from 'node:path';
 import {
   BAR_MS,
   calcMetrics,
+  etDay,
+  etParts,
   isMarketOpen,
   isRegularSession,
 } from './indicators.js';
@@ -73,6 +75,7 @@ export class Screener {
 
     this.bars = new Map();
     this.prevSides = new Map();
+    this.prevSideDays = new Map();
     this.lastCross = new Map();
     this.alerts = [];
 
@@ -267,6 +270,7 @@ export class Screener {
     }
 
     this.prevSides.clear();
+    this.prevSideDays.clear();
     this.lastCross.clear();
     this.alerts = [];
     this.bars.clear();
@@ -413,6 +417,20 @@ export class Screener {
 
     const previousSide = this.prevSides.get(symbol);
     const side = metrics.side;
+
+    // The first 3-minute bar of the session (9:30 bar) only sets the starting side.
+    // The daily VWAP restarts at the open, so this reset must never count as a cross.
+    const clock = etParts(metrics.lastBarTime);
+    if (this.prevSideDays.get(symbol) !== clock.day || clock.minutes === 570) {
+      if (side !== 0) {
+        this.prevSides.set(symbol, side);
+        this.prevSideDays.set(symbol, clock.day);
+      } else {
+        this.prevSides.delete(symbol);
+        this.prevSideDays.delete(symbol);
+      }
+      return null;
+    }
 
     // The first side for a symbol is only a starting point. It gives no alert.
     if (previousSide === undefined) {
