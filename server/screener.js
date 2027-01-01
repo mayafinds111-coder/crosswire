@@ -30,6 +30,11 @@ import {
   withMarketSymbols,
 } from './market.js';
 import { AlpacaProvider, DemoProvider } from './providers.js';
+import { MoomooProvider, moomooCredsFromEnv } from './moomoo.js';
+
+// EMA 9 must close at least this far from VWAP to count as a new side. Smaller
+// moves are treated as the lines touching, not crossing (0.02% of price).
+const CROSS_DEADBAND_PCT = 0.0002;
 
 const LIVE_RETRY_MS = 30000;
 
@@ -166,8 +171,14 @@ export class Screener {
     return this._envAlpaca() || this._savedAlpaca();
   }
 
+  /** moomoo wins when its AppKey and private key are set: same feed as the moomoo chart. */
+  _liveCreds() {
+    return moomooCredsFromEnv(this.env) || this._effectiveAlpaca();
+  }
+
   _credentialState() {
-    const hasEnv = Boolean(this._envAlpaca());
+    const moomoo = Boolean(moomooCredsFromEnv(this.env));
+    const hasEnv = Boolean(this._envAlpaca()) || moomoo;
     const hasSaved = Boolean(this._savedAlpaca());
     return { hasEnv, hasSaved, source: hasEnv ? 'env' : hasSaved ? 'ui' : 'demo' };
   }
@@ -220,7 +231,7 @@ export class Screener {
     this.initialized = true;
     await this._loadConfig();
 
-    const creds = this._effectiveAlpaca();
+    const creds = this._liveCreds();
     if (creds) await this._runLiveSwitch(creds, { persist: false });
     else await this._runDemoSwitch();
 
@@ -235,7 +246,7 @@ export class Screener {
 
   _scheduleLiveRetry() {
     if (this.liveRetryTimer) return;
-    if (!this._effectiveAlpaca()) return;
+    if (!this._liveCreds()) return;
     this.liveRetryTimer = setTimeout(() => {
       this.liveRetryTimer = null;
       this._retryLive().catch((error) => console.error('[crosswire] Live retry failed:', error));
@@ -245,7 +256,7 @@ export class Screener {
 
   async _retryLive() {
     if (this.mode === 'live') return;
-    const creds = this._effectiveAlpaca();
+    const creds = this._liveCreds();
     if (!creds) return;
     const result = await this._runLiveSwitch(creds, { persist: false });
     // A failed retry leaves demo data running; try again on the next timer tick.
@@ -276,7 +287,7 @@ export class Screener {
     this.bars.clear();
     this.fallbackScheduled = false;
     this.connected = false;
-    this.connectionMessage = mode === 'live' ? 'Connecting to Alpaca…' : 'Starting simulated feed…';
+    this.connectionMessage = mode === 'live' ? (feed === 'moomoo' ? 'Connecting to moomoo…' : 'Connecting to Alpaca…') : 'Starting simulated feed…';
     this._bindProvider(provider, token);
 
     try {
@@ -334,7 +345,7 @@ export class Screener {
 
   async _runLiveSwitch(creds, { persist = false } = {}) {
     return this._enqueue(async () => {
-      const provider = new AlpacaProvider(creds);
+      const provider = creds.appKey && creds.privateKey ? new MoomooProvider(creds) : new AlpacaProvider(creds);
       try {
         await this._installProvider(provider, { mode: 'live', feed: provider.feed, notice: null });
       } catch (error) {
@@ -421,10 +432,11 @@ export class Screener {
     const previousSide = this.prevSides.get(symbol);
     const side = metrics.side;
 
-    // The first 3-minute bar of the session (9:30 bar) only sets the starting side.
-    // The daily VWAP restarts at the open, so this reset must never count as a cross.
+    // The first 3-minute bar of the day (the 4:00 premarket bar when present)
+    // only sets the starting side. The daily VWAP restarts there, so this reset
+    // must never count as a cross.
     const clock = etParts(metrics.lastBarTime);
-    if (this.prevSideDays.get(symbol) !== clock.day || clock.minutes === 570) {
+    if (this.prevSideDays.get(symbol) !== clock.day) {
       if (side !== 0) {
         this.prevSides.set(symbol, side);
         this.prevSideDays.set(symbol, clock.day);
@@ -444,12 +456,15 @@ export class Screener {
     // Same side, or exactly level: no cross.
     if (side === 0 || side === previousSide) return null;
 
+    // A move smaller than the dead band is the lines touching, not crossing.
+    if (Math.abs(metrics.spread) < Math.abs(metrics.vwap) * CROSS_DEADBAND_PCT) return null;
+
     const direction = side === 1 ? 'bullish' : 'bearish';
     this.prevSides.set(symbol, side);
 
-    // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
-    // or stay in the alert list as if it were a real signal.
-    if (this.mode !== 'live') return null;
+    // Only the live feed raises alerts, and only during regular trading hours.
+    // Demo data must never post to Discord or stay in the alert list as a real signal.
+    if (this.mode !== 'live' || !isRegularSession(now)) return null;
 
     const webhook = this._effectiveWebhook();
     const alert = {
@@ -857,7 +872,7 @@ export class Screener {
   }
 
   async reconnectLive() {
-    const creds = this._effectiveAlpaca();
+    const creds = this._liveCreds();
     if (!creds) throw httpError(400, 'There are no saved Alpaca keys to reconnect with.');
     return this._runLiveSwitch(creds, { persist: false });
   }
