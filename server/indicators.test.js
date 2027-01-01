@@ -70,6 +70,21 @@ test('calcMetrics reports EMA, VWAP, spread and session change', () => {
   assert.ok(Math.abs(m.spreadPct - (m.spread / m.vwap) * 100) < 1e-9);
 });
 
+test('prior close uses the regular 4 PM close, not after-hours, and survives a short window', () => {
+  const day1 = Date.UTC(2026, 5, 1, 19, 57); // 3:57 PM ET
+  const after = Date.UTC(2026, 5, 1, 20, 30); // 4:30 PM ET after-hours
+  const day2 = Date.UTC(2026, 5, 2, 13, 30); // 9:30 AM ET next day
+  const bars = [bar(day1, 100, 200), bar(after, 105, 50), bar(day2, 101, 100)];
+  assert.equal(previousSessionClose(bars), 100);
+  // When the prior day is no longer in the window, the saved close still works.
+  const late = [];
+  for (let i = 0; i < 20; i += 1) late.push(bar(day2 + i * 3 * 60000, 101 + i * 0.01, 100));
+  assert.equal(previousSessionClose(late), null);
+  const m = calcMetrics(late, 100);
+  assert.equal(m.prevClose, 100);
+  assert.ok(m.changePct > 0);
+});
+
 test('regular session filter uses New York hours and weekdays', () => {
   // 2026-06-01 is a Monday. 13:30 UTC = 09:30 EDT; 20:00 UTC = 16:00 EDT.
   assert.equal(isRegularSession(Date.UTC(2026, 5, 1, 13, 29)), false);

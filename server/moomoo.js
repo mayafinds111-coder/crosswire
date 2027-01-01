@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { calcMetrics, etParts } from './indicators.js';
+import { calcMetrics, etParts, previousSessionClose } from './indicators.js';
 import { MAX_BARS } from './market.js';
 
 /**
@@ -173,7 +173,7 @@ export class MoomooProvider extends EventEmitter {
     for (const symbol of symbols) {
       const bars = await this.client.historyKline(symbol, { start, end });
       total += bars.length;
-      seeds[symbol] = { bars: bars.slice(-MAX_BARS), prevClose: null };
+      seeds[symbol] = { bars: bars.slice(-MAX_BARS), prevClose: previousSessionClose(bars) };
     }
     if (!total) throw new Error('moomoo returned no 3-minute bars for these symbols.');
     return seeds;

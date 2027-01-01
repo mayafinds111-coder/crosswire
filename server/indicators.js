@@ -107,18 +107,31 @@ export function calcVwapSeries(bars) {
   return out;
 }
 
-/** Last close from an earlier New York calendar day, or null when there is no prior session. */
+/** Last regular-session close (4:00 PM bar, after-hours left out) from the
+ *  most recent earlier New York calendar day, or null when there is none. */
 export function previousSessionClose(bars) {
   if (!bars.length) return null;
   const lastDay = etDay(bars[bars.length - 1].t);
+  let foundDay = null;
+  let regularClose = null;
+  let fallbackClose = null;
   for (let i = bars.length - 2; i >= 0; i -= 1) {
-    if (etDay(bars[i].t) !== lastDay) return bars[i].c;
+    const day = etDay(bars[i].t);
+    if (day === lastDay) continue;
+    if (foundDay === null) foundDay = day;
+    if (day !== foundDay) break;
+    if (fallbackClose === null) fallbackClose = bars[i].c;
+    const clock = etParts(bars[i].t);
+    if (clock.minutes >= 570 && clock.minutes < 960) {
+      regularClose = bars[i].c;
+      break;
+    }
   }
-  return null;
+  return regularClose ?? fallbackClose;
 }
 
 /** EMA 9 and session VWAP for the latest bar, plus the full aligned series for charting. */
-export function calcMetrics(bars) {
+export function calcMetrics(bars, prevCloseOverride = null) {
   if (!bars || bars.length === 0) return null;
   const closes = bars.map((bar) => bar.c);
   const emaSeries = calcEmaSeries(closes, EMA_PERIOD);
@@ -130,7 +143,9 @@ export function calcMetrics(bars) {
   const spread = ema === null ? null : ema - vwap;
   const spreadPct = spread === null || !vwap ? null : (spread / vwap) * 100;
   const side = ema === null || ema === vwap ? 0 : ema > vwap ? 1 : -1;
-  const prevClose = previousSessionClose(bars);
+  // prevCloseOverride keeps the earlier session close when the bar window grows
+  // past the previous day, so the daily change stays correct all session.
+  const prevClose = Number.isFinite(prevCloseOverride) ? prevCloseOverride : previousSessionClose(bars);
 
   return {
     price,

@@ -79,6 +79,7 @@ export class Screener {
     this.watchlist = [...DEFAULT_WATCHLIST];
 
     this.bars = new Map();
+    this.prevClose = new Map();
     this.prevSides = new Map();
     this.prevSideDays = new Map();
     this.lastCross = new Map();
@@ -285,6 +286,7 @@ export class Screener {
     this.lastCross.clear();
     this.alerts = [];
     this.bars.clear();
+    this.prevClose.clear();
     this.fallbackScheduled = false;
     this.connected = false;
     this.connectionMessage = mode === 'live' ? (feed === 'moomoo' ? 'Connecting to moomoo…' : 'Connecting to Alpaca…') : 'Starting simulated feed…';
@@ -295,7 +297,10 @@ export class Screener {
       const seeds = await provider.start(feedSymbols);
       for (const symbol of feedSymbols) {
         const seed = seeds?.[symbol];
-        if (seed?.bars?.length) this.bars.set(symbol, seed.bars);
+        if (seed?.bars?.length) {
+          this.bars.set(symbol, seed.bars);
+          if (Number.isFinite(seed.prevClose)) this.prevClose.set(symbol, seed.prevClose);
+        }
       }
       this.provider = provider;
       this.mode = mode;
@@ -426,7 +431,7 @@ export class Screener {
     if (!bars?.length) return null;
     const closed = bars.filter((bar) => bar.t + BAR_MS <= now);
     if (!closed.length) return null;
-    const metrics = calcMetrics(closed);
+    const metrics = calcMetrics(closed, this.prevClose.get(symbol));
     if (!metrics) return null;
 
     const previousSide = this.prevSides.get(symbol);
@@ -667,7 +672,7 @@ export class Screener {
   _buildMarketTrend() {
     const indexes = MARKET_INDEXES.map(({ symbol, label }) => {
       const bars = this.bars.get(symbol);
-      const metrics = bars?.length ? calcMetrics(bars) : null;
+      const metrics = bars?.length ? calcMetrics(bars, this.prevClose.get(symbol)) : null;
       return {
         symbol,
         label,
@@ -795,13 +800,20 @@ export class Screener {
         this.prevSides.delete(symbol);
         this.lastCross.delete(symbol);
         // Market index bars stay because the trend strip still needs them.
-        if (!indexSet.has(symbol)) this.bars.delete(symbol);
+        if (!indexSet.has(symbol)) {
+          this.bars.delete(symbol);
+          this.prevClose.delete(symbol);
+        }
       }
       for (const symbol of added) {
         this.prevSides.delete(symbol);
         this.lastCross.delete(symbol);
         const seed = seeds?.[symbol];
-        if (seed?.bars?.length) this.bars.set(symbol, seed.bars);
+        if (seed?.bars?.length) {
+          this.bars.set(symbol, seed.bars);
+          if (Number.isFinite(seed.prevClose)) this.prevClose.set(symbol, seed.prevClose);
+          else this.prevClose.delete(symbol);
+        }
       }
 
       this.watchlist = [...symbols];
