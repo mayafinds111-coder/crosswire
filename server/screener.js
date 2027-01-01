@@ -31,20 +31,6 @@ import { AlpacaProvider, DemoProvider } from './providers.js';
 
 const LIVE_RETRY_MS = 30000;
 
-// Fake-out filter 1: EMA 9 must pass VWAP by this share of the price before an
-// alert goes out (0.15%). The app uses the free IEX data feed, so small gaps near
-// the line can be noise from the feed and not a real cross on the broker chart.
-const CROSS_GAP_PCT = 0.0015;
-// Fake-out filter 2: EMA 9 must stay on the new side of VWAP this long before an
-// alert goes out.
-const CROSS_HOLD_MS = 60000;
-
-// Fake-out filter: at a cross, the bar being built must run at least at the average
-// volume pace of the last VOLUME_LOOKBACK finished bars.
-const VOLUME_LOOKBACK = 10;
-const VOLUME_CONFIRM_RATIO = 1;
-const MIN_ELAPSED_FRACTION = 0.15;
-
 const DEFAULT_CONFIG = {
   discordWebhook: null,
   alpacaKeyId: null,
@@ -88,7 +74,6 @@ export class Screener {
     this.bars = new Map();
     this.prevSides = new Map();
     this.lastCross = new Map();
-    this.pendingCrosses = new Map();
     this.alerts = [];
 
     this.provider = null;
@@ -283,7 +268,6 @@ export class Screener {
 
     this.prevSides.clear();
     this.lastCross.clear();
-    this.pendingCrosses.clear();
     this.alerts = [];
     this.bars.clear();
     this.fallbackScheduled = false;
@@ -403,7 +387,6 @@ export class Screener {
   // ------------------------------------------------------------------ scanning
 
   _primeSides() {
-    this.pendingCrosses.clear();
     for (const symbol of this.watchlist) {
       const bars = this.bars.get(symbol);
       if (!bars?.length) {
@@ -418,10 +401,8 @@ export class Screener {
 
   /**
    * Check one symbol on the live chart, including the 3-minute bar still being built.
-   * A new EMA 9 x VWAP cross starts when the lines cross. The alert goes out only
-   * after EMA 9 has stayed on the new side for 60 seconds (CROSS_HOLD_MS) with at
-   * least a 0.15% gap (CROSS_GAP_PCT), plus the price and volume checks below.
-   * If EMA 9 crosses back before that, the pending cross is dropped: a fake-out.
+   * An alert goes out the moment EMA 9 crosses above VWAP (bullish) or below VWAP
+   * (bearish). There are no extra filters: the cross itself is the signal.
    */
   _evaluateSymbol(symbol, now) {
     if (!this.watchlist.includes(symbol)) return null;
@@ -439,39 +420,15 @@ export class Screener {
       return null;
     }
 
-    // Lines are on the same side as before: any pending cross is gone (fake-out).
-    if (side === 0 || side === previousSide) {
-      this.pendingCrosses.delete(symbol);
-      return null;
-    }
+    // Same side, or exactly level: no cross.
+    if (side === 0 || side === previousSide) return null;
 
     const direction = side === 1 ? 'bullish' : 'bearish';
-    let pending = this.pendingCrosses.get(symbol);
-    if (!pending || pending.side !== side) {
-      pending = { side, direction, since: now };
-      this.pendingCrosses.set(symbol, pending);
-      return null;
-    }
-
-    // The cross is real only when it holds long enough and the gap is wide enough.
-    if (now - pending.since < CROSS_HOLD_MS) return null;
-    const gap = Math.abs(metrics.spread);
-    const gapNeed = (metrics.vwap || 0) * CROSS_GAP_PCT;
-    if (!(gap >= gapNeed)) return null;
+    this.prevSides.set(symbol, side);
 
     // Only the live Alpaca feed raises alerts. Demo data must never post to Discord
     // or stay in the alert list as if it were a real signal.
-    if (this.mode !== 'live') {
-      this.prevSides.set(symbol, side);
-      this.pendingCrosses.delete(symbol);
-      return null;
-    }
-
-    // Price and volume must agree too. Until they do, the cross stays pending.
-    if (!this._crossConfirmed(bars, metrics, direction, now)) return null;
-
-    this.prevSides.set(symbol, side);
-    this.pendingCrosses.delete(symbol);
+    if (this.mode !== 'live') return null;
 
     const webhook = this._effectiveWebhook();
     const alert = {
@@ -495,31 +452,6 @@ export class Screener {
       spreadPct: metrics.spreadPct,
     });
     return alert;
-  }
-
-  /**
-   * Fake-out filter for a new EMA 9 x VWAP cross:
-   *  1. The price must be on the same side of VWAP as the cross.
-   *  2. The bar being built must run at or above the average volume pace of the
-   *     last 10 finished bars. A cross on quiet volume waits for volume to show up.
-   */
-  _crossConfirmed(bars, metrics, direction, now) {
-    if (!Number.isFinite(metrics.price) || !Number.isFinite(metrics.vwap)) return false;
-    if (direction === 'bullish' && metrics.price <= metrics.vwap) return false;
-    if (direction === 'bearish' && metrics.price >= metrics.vwap) return false;
-
-    const last = bars[bars.length - 1];
-    const prior = bars.slice(Math.max(0, bars.length - 1 - VOLUME_LOOKBACK), bars.length - 1);
-    const volumes = prior.map((bar) => bar.v).filter((v) => Number.isFinite(v) && v > 0);
-    if (!volumes.length) return true;
-    const average = volumes.reduce((sum, v) => sum + v, 0) / volumes.length;
-    if (!(average > 0)) return true;
-
-    const elapsed = Math.min(Math.max(now - last.t, 0), BAR_MS);
-    const fraction = Math.max(elapsed / BAR_MS, MIN_ELAPSED_FRACTION);
-    const barVolume = Number.isFinite(last.v) && last.v > 0 ? last.v : 0;
-    const pace = barVolume / fraction;
-    return pace >= average * VOLUME_CONFIRM_RATIO;
   }
 
   _publishAlerts(fresh) {
@@ -826,7 +758,6 @@ export class Screener {
       for (const symbol of removed) {
         this.prevSides.delete(symbol);
         this.lastCross.delete(symbol);
-        this.pendingCrosses.delete(symbol);
         // Market index bars stay because the trend strip still needs them.
         if (!indexSet.has(symbol)) this.bars.delete(symbol);
       }
