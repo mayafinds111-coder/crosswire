@@ -20,3 +20,7 @@ services:
         sync: false
       - key: ALPACA_API_SECRET
         sync: false
+      - key: MOOMOO_APP_KEY
+        sync: false
+      - key: MOOMOO_PRIVATE_KEY
+        sync: false
