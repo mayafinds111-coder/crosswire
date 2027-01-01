@@ -64,7 +64,7 @@ export const ALERT_DISCLAIMER = 'This is not financial advice, trade at your own
 
 /**
  * Each alert is one colored box (Discord embed):
- *   title "AAPL — EMA 9 crossed above VWAP — $278.42" (or "EMA 9 crossed below VWAP")
+ *   title "AAPL — crossed above — $278.42" (or "crossed below")
  *   box color = market trend for the day: green Up, red Down, gray Flat.
  * Under the title: the trigger time in New York time ("9:32 AM ET"), and
  * when the daily market trend has a label (Up, Down, Flat), one more short
@@ -72,7 +72,7 @@ export const ALERT_DISCLAIMER = 'This is not financial advice, trade at your own
  */
 export function buildAlertPayload(alert, marketTrend) {
   const bullish = alert.direction === 'bullish';
-  const cross = bullish ? 'EMA 9 crossed above VWAP' : 'EMA 9 crossed below VWAP';
+  const cross = bullish ? 'crossed above' : 'crossed below';
   const lines = [];
   const timeLabel = formatAlertTime(alert.at);
   if (timeLabel) lines.push(timeLabel);
@@ -97,9 +97,9 @@ export function buildTestPayload() {
     allowed_mentions: { parse: [] },
     embeds: [
       {
-        title: '✅ Crosswire test alert — EMA 9 crossed above VWAP',
+        title: '✅ Crosswire test alert',
         description:
-          'Your Discord webhook works. Each alert says when EMA 9 crossed above or below VWAP. The box color follows the market trend for the day: green for Up, red for Down, gray for Flat.\nExample: **AAPL — EMA 9 crossed above VWAP — $278.42** / 9:32 AM ET / Market today: Down',
+          'Your Discord webhook works. Each alert says when EMA 9 crossed above or below VWAP. The box color follows the market trend for the day: green for Up, red for Down, gray for Flat.\nExample: **AAPL — crossed above — $278.42** / 9:32 AM ET / Market today: Down',
         color: 0x9fe870,
         fields: [
           { name: 'Screen cadence', value: 'Every 5 seconds', inline: true },

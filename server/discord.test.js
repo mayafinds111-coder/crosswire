@@ -56,7 +56,7 @@ test('bullish cross alert is one box with title, time and price', () => {
     allowed_mentions: { parse: [] },
     embeds: [
       {
-        title: 'AAPL — EMA 9 crossed above VWAP — $278.42',
+        title: 'AAPL — crossed above — $278.42',
         color: 0x99aab5,
         description: '1:30 PM ET',
         footer: { text: 'This is not financial advice, trade at your own risk' },
@@ -74,7 +74,7 @@ test('bearish cross alert says crossed below and the price', () => {
     ema: 100.1,
     vwap: 100.5,
   });
-  assert.equal(payload.embeds[0].title, 'AAPL — EMA 9 crossed below VWAP — $100.20');
+  assert.equal(payload.embeds[0].title, 'AAPL — crossed below — $100.20');
   assert.equal(payload.embeds[0].description, '1:30 PM ET');
   assert.equal(payload.content, undefined);
 });
@@ -102,7 +102,7 @@ test('box color follows the market trend for the day', () => {
 
 test('alert price keeps the thousands separator for high-priced stocks', () => {
   const payload = buildAlertPayload({ ...sampleAlert, symbol: 'NFLX', direction: 'bullish', price: 1089.07 });
-  assert.equal(payload.embeds[0].title, 'NFLX — EMA 9 crossed above VWAP — $1,089.07');
+  assert.equal(payload.embeds[0].title, 'NFLX — crossed above — $1,089.07');
 });
 
 test('alert shows the trigger time in New York time', () => {
@@ -113,7 +113,7 @@ test('alert shows the trigger time in New York time', () => {
 
 test('alert adds one short market trend line inside the box', () => {
   const payload = buildAlertPayload(sampleAlert, { direction: 'down', label: 'Down' });
-  assert.equal(payload.embeds[0].title, 'AAPL — EMA 9 crossed above VWAP — $278.42');
+  assert.equal(payload.embeds[0].title, 'AAPL — crossed above — $278.42');
   assert.equal(payload.embeds[0].description, '1:30 PM ET\nMarket today: Down');
   assert.equal(payload.embeds[0].color, 0xed4245);
 });
@@ -166,7 +166,7 @@ test('delivery posts the payload and retries a Discord 5xx response', async () =
 
 test('test alert shows the cross wording and the disclaimer at the bottom', () => {
   const embed = buildTestPayload().embeds[0];
-  assert.equal(embed.title, '✅ Crosswire test alert — EMA 9 crossed above VWAP');
+  assert.equal(embed.title, '✅ Crosswire test alert');
   assert.equal(embed.footer.text, 'This is not financial advice, trade at your own risk');
 });
 
